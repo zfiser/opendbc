@@ -179,6 +179,58 @@ class TestEcuData:
     assert rd.values == {}
     assert rd.frames_to_send() == []
 
+  def test_tyre_reads_log_what_came_back(self):
+    import logging
+    from opendbc.car.carlog import carlog
+    lines = []
+
+    class Grab(logging.Handler):
+      def emit(self, record):
+        lines.append(record.getMessage())
+    grab = Grab(level=logging.INFO)
+    carlog.addHandler(grab)
+    try:
+      rd, clock = reader()
+      tyres = [i for i, r in enumerate(ed.READS) if r.sub is not None]
+      temps, pressures = ed.READS[tyres[0]], ed.READS[tyres[1]]
+
+      def ask(r):
+        rd._pending = None
+        rd._next = 0.0
+        clock.t += 1.0
+        out = rd.frames_to_send()
+        assert out and out[0].dat == ed.request_frame(r)
+
+      def read_index(r):
+        rd._index = ed.READS.index(r)
+      clock.t = ed.START_DELAY
+      read_index(temps)
+      ask(temps)
+      clock.t += ed.TIMEOUT + 0.1
+      rd.frames_to_send()  # nothing came back
+      read_index(pressures)
+      ask(pressures)
+      first = reply_frames(pressures, bytes.fromhex("6130adabababac"))[0]
+      rd.on_can([(0, [(pressures.rx, first, 0)])])
+      rd.frames_to_send()  # our flow control
+      clock.t += ed.TIMEOUT + 0.1
+      rd.frames_to_send()  # the consecutive frame never came
+      read_index(temps)
+      ask(temps)
+      for f in reply_frames(temps, bytes.fromhex("61163030" + "2f2f")):
+        rd.on_can([(0, [(temps.rx, f, 0)])])
+        rd.frames_to_send()
+      read_index(pressures)
+      ask(pressures)
+      for f in reply_frames(pressures, bytes.fromhex("613000000000" + "00")):
+        rd.on_can([(0, [(pressures.rx, f, 0)])])
+        rd.frames_to_send()
+    finally:
+      carlog.removeHandler(grab)
+    tyre = [x for x in lines if x.startswith("ecu data tyre read")]
+    assert [x.split(": ")[1].split(" after")[0] for x in tyre] == ["no reply", "first frame only", "ok", "zero data"]
+    assert tyre[0].startswith("ecu data tyre read 2116") and tyre[1].startswith("ecu data tyre read 2130")
+
   def test_reply_from_the_wrong_tyre_sub_address_ignored(self):
     rd, clock = reader()
     tyres = next(i for i, r in enumerate(ed.READS) if r.sub is not None)

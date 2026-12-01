@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass
 
 from opendbc.car import structs
+from opendbc.car.carlog import carlog
 from opendbc.car.can_definitions import CanData
 from opendbc.sunnypilot.car.car_data import make_car_data_item
 
@@ -143,6 +144,7 @@ class EcuDataReader:
     self._index = 0
     self._pending: EcuRead | None = None
     self._sent_at = 0.0
+    self._req_at = 0.0  # when the pending request went out (the reply log), _sent_at moves with "response pending"
     self._buf = b""
     self._need = 0
     self._outbox: list[CanData] = []
@@ -153,6 +155,7 @@ class EcuDataReader:
     try:
       now = self._now()
       if self._pending is not None and now - self._sent_at > TIMEOUT:
+        self._log_read(self._pending, "first frame only" if self._need else "no reply", now)
         self._pending = None  # no (complete) reply: skip it, next round again
       if self._pending is None and now >= self._start + START_DELAY:
         r = self._fast_due(now)
@@ -161,7 +164,7 @@ class EcuDataReader:
           self._index = (self._index + 1) % len(READS)
           self._next = now + SPACING
         if r is not None:
-          self._pending, self._sent_at, self._buf, self._need = r, now, b"", 0
+          self._pending, self._sent_at, self._req_at, self._buf, self._need = r, now, now, b"", 0
           self._outbox.append(CanData(r.tx, request_frame(r), BUS))
       out, self._outbox = self._outbox, []
       return out
@@ -223,9 +226,22 @@ class EcuDataReader:
 
   def _finish(self, r: EcuRead, payload: bytes) -> None:
     now = self._now()
-    for key, value in decode(r, payload).items():
+    got = decode(r, payload)
+    for key, value in got.items():
       self.values[key] = (value, now)
+    outcome = "negative reply" if payload[:1] == b"" else "ok" if len(got) == len(r.sigs) else "zero data" if not got else "partly zero"
+    self._log_read(r, outcome, now)
     self._pending = None
+
+  def _log_read(self, r: EcuRead, outcome: str, now: float) -> None:
+    """One swaglog line per tyre read (the tyre ECU answers only part of the time, FINDINGS 28): what came back and how fast.
+    About 2 lines a minute, nothing on the bus."""
+    if r.sub is None:
+      return
+    try:
+      carlog.info(f"ecu data tyre read {r.req.hex()}: {outcome} after {now - self._req_at:.2f} s")
+    except Exception:
+      pass
 
   def items(self) -> list[structs.CarStateSP.CarDataItem]:
     """carData items of the values read so far (invalid once older than STALE)."""
