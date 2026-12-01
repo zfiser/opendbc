@@ -74,7 +74,6 @@ READS: tuple[EcuRead, ...] = (
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2215F7"), (Sig("diag_12v_a", 0, 16, 38.147, 10000, -125, "12V current", "A"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2215F8"), (Sig("diag_12v_temp", 0, 16, 1, 10, -40, "12V temp", "C"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("221F42"), (Sig("diag_12v_smooth", 0, 16, 1, 1000, 0, "12V smoothed", "V"),)),
-  EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("22107E"), (Sig("diag_12v_relay", 0, 8, 61, 50000, 11.25, "12V before relay", "V"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("221002"), (Sig("diag_aux_v", 0, 16, 61, 50000, 0, "Aux", "V"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("22106E"), (Sig("diag_ac_power", 0, 8, 1, 20, 0, "A/C power", "kW"),)),
   EcuRead(0x747, 0x74F, None, bytes.fromhex("221814"),

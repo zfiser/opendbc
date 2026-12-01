@@ -11,7 +11,8 @@ from opendbc.safety.tests.test_toyota import TOYOTA_COMMON_TX_MSGS, TestToyotaSt
 
 ECU_DATA_ADDRS = [0x700, 0x7D2, 0x747, 0x7C4, 0x750]
 
-# the exact frames the reader sends (opendbc/sunnypilot/car/toyota/ecu_data.py)
+# the frames the panda allows (opendbc/safety/modes/toyota.h); the reader (opendbc/sunnypilot/car/toyota/ecu_data.py) no longer sends
+# 22107E (12 V before relay), it stays allowed so the panda firmware does not change
 READS = {
   0x700: ["221F5C"],
   0x7D2: ["221F05", "221040", "2210A5", "2210A6", "2210A8", "2210B2", "2210A7", "2215EE", "2215F7", "2215F8", "221F42",
