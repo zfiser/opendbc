@@ -71,7 +71,7 @@ READS: tuple[EcuRead, ...] = (
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2210A8"), (_t("diag_gen_inverter", "Generator inverter"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2210B2"), (_t("diag_inverter_coolant", "Inverter coolant"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2210A7"), (_t("diag_boost_upper", "Boost upper"), _t("diag_boost_lower", "Boost lower", 8))),
-  EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2215EE"), (Sig("diag_12v_v", 0, 8, 0.31448, 1, 0.0125, "12V", "V"),)),
+  EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2215EE"), (Sig("diag_12v_v", 0, 16, 61, 50000, 0, "12V", "V"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2215F7"), (Sig("diag_12v_a", 0, 16, 38.147, 10000, -125, "12V current", "A"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("2215F8"), (Sig("diag_12v_temp", 0, 16, 1, 10, -40, "12V temp", "C"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("221F42"), (Sig("diag_12v_smooth", 0, 16, 1, 1000, 0, "12V smoothed", "V"),)),

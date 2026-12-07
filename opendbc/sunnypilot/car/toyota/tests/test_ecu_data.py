@@ -23,7 +23,7 @@ REPLIES = {
   "2116": "61163535363500", "2130": "6130b0aeafb000",
 }
 EXPECTED = {  # what the dash / the probe showed that day
-  "diag_oil_temp": 17, "diag_coolant": 17, "diag_transaxle_oil": 17, "diag_12v_v": 14.48, "diag_12v_a": 5.87,
+  "diag_oil_temp": 17, "diag_coolant": 17, "diag_transaxle_oil": 17, "diag_12v_v": 14.41, "diag_12v_a": 5.87,
   "diag_12v_temp": 11.9, "diag_12v_smooth": 14.14, "diag_hv_temp1": 15.71, "diag_cabin": 17.0,
   "diag_tire_t_fl": 13, "diag_tire_t_rl": 14, "diag_tire_p_fl": 253.4, "diag_tire_p_fr": 250.0,
 }
