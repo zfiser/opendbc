@@ -7,7 +7,8 @@ See the LICENSE.md file in the root directory for more details.
 fork: values read from the car's ECUs once a minute (oil, coolant, inverters, 12 V battery, hybrid battery, cabin,
 tyres) for the car data page, carData items "diag_*". Read-only requests (UDS 0x22 / Toyota 0x21), one every
 SPACING seconds, so the whole list takes about a minute; while the UI shows the car data page's tiles (it touches
-FOCUS_PATH, in RAM) the two values of those tiles (12 V current, transaxle oil) are also read once a second;
+FOCUS_PATH, in RAM) the values of those tiles (12 V current, transaxle oil, HV battery voltage / current) are also read once a
+second;
 the panda allows exactly these frames and their ISO-TP flow control when the ECU_DATA safety flag is set (opendbc/safety/modes/toyota.h). The identifiers come from OBDb and answered on the RAV4
 2023 hybrid on 24 Nov 2026 (analysis 2026-11-23_diag).
 
@@ -24,7 +25,7 @@ from opendbc.sunnypilot.car.car_data import make_car_data_item
 
 ECU_DATA_CARS = ("TOYOTA_RAV4_TSS2_2023",)
 BUS = 0
-SPACING = 3.0  # s between two requests: 19 reads, about once a minute each
+SPACING = 3.0  # s between two requests: 20 reads, about once a minute each
 START_DELAY = 15.0  # s after the car process started (fingerprinting and engagement first)
 TIMEOUT = 1.0  # s for a reply (the tyre ECU takes about 0.14 s per frame)
 STALE = 180.0  # s, an older value is reported invalid
@@ -32,7 +33,7 @@ FOCUS_PATH = "/dev/shm/car_data_focus"  # touched by the UI about once a second 
 FOCUS_FRESH = 3.0  # s, an older touch means the page is closed (or the UI is gone)
 FOCUS_CHECK = 1.0  # s between two looks at the file
 FAST_EVERY = 1.0  # s, each fast read while the page is open
-FAST_REQS = (bytes.fromhex("2215F7"), bytes.fromhex("221040"))  # 12 V current, transaxle oil (the hybrid ECU)
+FAST_REQS = (bytes.fromhex("2215F7"), bytes.fromhex("221040"), bytes.fromhex("221F9A"))  # 12 V current, transaxle oil, HV battery
 TYRE_SUB = 0x2A  # the tyre pressure ECU behind the 0x750 gateway
 
 
@@ -47,6 +48,7 @@ class Sig:
   label: str = ""
   unit: str = ""
   zero_is_empty: bool = False  # raw 0 = no data (a tyre slot without a sensor reading), not a value
+  signed: bool = False  # two's complement (the HV battery current: negative one way, positive the other)
 
 
 @dataclass(frozen=True)
@@ -77,6 +79,8 @@ READS: tuple[EcuRead, ...] = (
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("221F42"), (Sig("diag_12v_smooth", 0, 16, 1, 1000, 0, "12V smoothed", "V"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("221002"), (Sig("diag_aux_v", 0, 16, 61, 50000, 0, "Aux", "V"),)),
   EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("22106E"), (Sig("diag_ac_power", 0, 8, 1, 20, 0, "A/C power", "kW"),)),
+  EcuRead(0x7D2, 0x7DA, None, bytes.fromhex("221F9A"), (Sig("diag_hv_v", 16, 16, 156.25, 10000, 0, "HV battery", "V"),
+                                                          Sig("diag_hv_a", 32, 16, 1, 10, 0, "HV current", "A", signed=True))),
   EcuRead(0x747, 0x74F, None, bytes.fromhex("221814"),
           tuple(Sig(f"diag_hv_temp{i + 1}", 16 * i, 16, 19531, 5e6, -50, f"HV battery {i + 1}", "C") for i in range(6))),
   EcuRead(0x7C4, 0x7CC, None, bytes.fromhex("2121"), (Sig("diag_cabin", 0, 8, 63.75, 255, -6.5, "Cabin", "C"),)),
@@ -115,6 +119,8 @@ def decode(r: EcuRead, payload: bytes) -> dict[str, float]:
     if s.bit + s.length > len(data) * 8:
       continue
     raw = (int.from_bytes(data, "big") >> (len(data) * 8 - s.bit - s.length)) & ((1 << s.length) - 1)
+    if s.signed and raw >= 1 << (s.length - 1):
+      raw -= 1 << s.length
     if raw == 0 and s.zero_is_empty:
       continue  # the last good value stays until it is stale
     out[s.key] = raw * s.mul / s.div + s.add

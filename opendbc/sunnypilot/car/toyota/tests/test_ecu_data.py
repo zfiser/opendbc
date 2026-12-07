@@ -19,13 +19,14 @@ REPLIES = {
   "221F5C": "621f5c39", "221F05": "621f0539", "221040": "621040cfc039", "2210A5": "6210a538393a",
   "2210A6": "6210a6353636", "2210A8": "6210a8373738", "2210B2": "6210b23c", "2210A7": "6210a739393a3a", "2215EE": "6215ee2e20",
   "2215F7": "6215f78603", "2215F8": "6215f80207", "221F42": "621f423741", "221002": "6210022e08",
-  "22106E": "62106e00", "221814": "62181441b541d74159414741eb419c", "2121": "61215e",
+  "22106E": "62106e00", "221F9A": "621f9a0e003e00000f", "221814": "62181441b541d74159414741eb419c", "2121": "61215e",
   "2116": "61163535363500", "2130": "6130b0aeafb000",
 }
 EXPECTED = {  # what the dash / the probe showed that day
   "diag_oil_temp": 17, "diag_coolant": 17, "diag_transaxle_oil": 17, "diag_12v_v": 14.41, "diag_12v_a": 5.87,
   "diag_12v_temp": 11.9, "diag_12v_smooth": 14.14, "diag_hv_temp1": 15.71, "diag_cabin": 17.0,
   "diag_tire_t_fl": 13, "diag_tire_t_rl": 14, "diag_tire_p_fl": 253.4, "diag_tire_p_fr": 250.0,
+  "diag_hv_v": 248.0, "diag_hv_a": 1.5,
 }
 
 
@@ -120,9 +121,10 @@ class TestEcuData:
       assert safety.safety_tx_hook(libsafety_py.make_CANPacket(msg.address, msg.src, msg.dat)), f"{msg.address:#x} {msg.dat.hex()}"
     safety.set_current_safety_param_sp(0)
 
-  def test_page_open_reads_the_two_tile_values_once_a_second(self):
+  def test_page_open_reads_the_tile_values_once_a_second(self):
     rd, clock = reader(focus=True)
-    assert len(ed.FAST_READS) == 2 and {s.key for r in ed.FAST_READS for s in r.sigs} == {"diag_12v_a", "diag_transaxle_oil"}
+    assert len(ed.FAST_READS) == 3 and {s.key for r in ed.FAST_READS for s in r.sigs} == {"diag_12v_a", "diag_transaxle_oil",
+                                                                                          "diag_hv_v", "diag_hv_a"}
     clock.t = ed.START_DELAY - 0.01
     assert rd.frames_to_send() == []  # the start delay holds for the fast reads too
     sent = []
@@ -268,3 +270,10 @@ class TestEcuDataSetup:
     assert CI.CS.ecu_data is not None
     cs, sp = CI.update([(0, [])])  # a car state update with the reader works
     assert cs is not None
+
+
+def test_hv_current_signed():
+  r = next(x for x in ed.READS if x.req == bytes.fromhex("221F9A"))
+  got = ed.decode(r, bytes.fromhex("621f9a0e003e00ff9c"))  # 0xFF9C = -100 -> -10.0 A
+  assert got["diag_hv_v"] == pytest.approx(248.0) and got["diag_hv_a"] == pytest.approx(-10.0)
+  assert ed.decode(r, bytes.fromhex("621f9a0e003e807fff"))["diag_hv_a"] == pytest.approx(3276.7)  # largest positive
