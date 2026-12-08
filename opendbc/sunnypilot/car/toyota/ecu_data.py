@@ -7,8 +7,8 @@ See the LICENSE.md file in the root directory for more details.
 fork: values read from the car's ECUs once a minute (oil, coolant, inverters, 12 V battery, hybrid battery, cabin,
 tyres) for the car data page, carData items "diag_*". Read-only requests (UDS 0x22 / Toyota 0x21), one every
 SPACING seconds, so the whole list takes about a minute; while the UI shows the car data page's tiles (it touches
-FOCUS_PATH, in RAM) the values of those tiles (12 V current, transaxle oil, HV battery voltage / current) are also read once a
-second;
+FOCUS_PATH, in RAM) the values of those tiles are also read: 12 V current and transaxle oil once a second, the HV battery voltage /
+current twice a second;
 the panda allows exactly these frames and their ISO-TP flow control when the ECU_DATA safety flag is set (opendbc/safety/modes/toyota.h). The identifiers come from OBDb and answered on the RAV4
 2023 hybrid on 24 Nov 2026 (analysis 2026-11-23_diag).
 
@@ -33,6 +33,7 @@ FOCUS_PATH = "/dev/shm/car_data_focus"  # touched by the UI about once a second 
 FOCUS_FRESH = 3.0  # s, an older touch means the page is closed (or the UI is gone)
 FOCUS_CHECK = 1.0  # s between two looks at the file
 FAST_EVERY = 1.0  # s, each fast read while the page is open
+FAST_EVERY_HV = 0.5  # s, the HV battery voltage / current: twice a second (user, 8 Dec), it changes quickly
 FAST_REQS = (bytes.fromhex("2215F7"), bytes.fromhex("221040"), bytes.fromhex("221F9A"))  # 12 V current, transaxle oil, HV battery
 TYRE_SUB = 0x2A  # the tyre pressure ECU behind the 0x750 gateway
 
@@ -130,6 +131,10 @@ def decode(r: EcuRead, payload: bytes) -> dict[str, float]:
 FAST_READS = tuple(r for r in READS if r.req in FAST_REQS)
 
 
+def fast_every(r: EcuRead) -> float:
+  return FAST_EVERY_HV if r.req == bytes.fromhex("221F9A") else FAST_EVERY
+
+
 def page_open(path: str = FOCUS_PATH) -> bool:
   """The UI touched the focus file within FOCUS_FRESH seconds (both clocks are the device's wall clock)."""
   try:
@@ -144,7 +149,7 @@ class EcuDataReader:
     self._focus = focus
     self._focused = False
     self._focus_checked = -FOCUS_CHECK
-    self._fast_last = dict.fromkeys(FAST_READS, -FAST_EVERY)
+    self._fast_last = {r: -fast_every(r) for r in FAST_READS}
     self._start = now()
     self._next = self._start + START_DELAY
     self._index = 0
@@ -186,7 +191,7 @@ class EcuDataReader:
     if not self._focused:
       return None
     for r in FAST_READS:
-      if now - self._fast_last[r] >= FAST_EVERY:
+      if now - self._fast_last[r] >= fast_every(r):
         self._fast_last[r] = now
         return r
     return None

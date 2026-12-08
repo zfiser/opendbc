@@ -136,10 +136,26 @@ class TestEcuData:
         rd._pending = None  # answered at once
       t += 0.01
     fast = [ed.request_frame(r) for r in ed.FAST_READS]
-    for frame in fast:
-      assert 9 <= sent.count(frame) <= 12, sent.count(frame)  # about once a second each (plus its turn in the round)
+    for r, frame in zip(ed.FAST_READS, fast, strict=True):
+      lo, hi = (19, 22) if r.req == bytes.fromhex("221F9A") else (9, 12)  # HV twice a second, the others once (plus the round)
+      assert lo <= sent.count(frame) <= hi, (r.req.hex(), sent.count(frame))
     others = [d for d in sent if d not in fast]
     assert 3 <= len(others) <= 4  # the round goes on at one every SPACING seconds
+
+  def test_page_open_with_real_reply_times_the_round_still_goes_on(self):
+    rd, clock = reader(focus=True)
+    sent, t, busy_until = [], ed.START_DELAY, 0.0
+    while t < ed.START_DELAY + 30.0:
+      clock.t = t
+      if rd._pending is not None and t >= busy_until:
+        rd._pending = None  # the reply arrived
+      for msg in rd.frames_to_send():
+        sent.append(msg.dat)
+        busy_until = t + 0.27  # the HV reply took 0.27 s on 8 Dec (two frames), the others less
+      t += 0.01
+    fast = {ed.request_frame(r) for r in ed.FAST_READS}
+    others = [d for d in sent if d not in fast]
+    assert len(others) >= 8  # 30 s: the once-a-minute round keeps going (one every SPACING s at best: 10)
 
   def test_page_closed_no_fast_reads_and_the_file_is_looked_at_once_a_second(self):
     looks = []
