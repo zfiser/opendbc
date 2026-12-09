@@ -8,7 +8,7 @@ fork: values read from the car's ECUs once a minute (oil, coolant, inverters, 12
 tyres) for the car data page, carData items "diag_*". Read-only requests (UDS 0x22 / Toyota 0x21), one every
 SPACING seconds, so the whole list takes about a minute; while the UI shows the car data page's tiles (it touches
 FOCUS_PATH, in RAM) the values of those tiles are also read: 12 V current and transaxle oil once a second, the HV battery voltage /
-current twice a second;
+current once a second, the tyres every 10 s;
 the panda allows exactly these frames and their ISO-TP flow control when the ECU_DATA safety flag is set (opendbc/safety/modes/toyota.h). The identifiers come from OBDb and answered on the RAV4
 2023 hybrid on 24 Nov 2026 (analysis 2026-11-23_diag).
 
@@ -33,8 +33,11 @@ FOCUS_PATH = "/dev/shm/car_data_focus"  # touched by the UI about once a second 
 FOCUS_FRESH = 3.0  # s, an older touch means the page is closed (or the UI is gone)
 FOCUS_CHECK = 1.0  # s between two looks at the file
 FAST_EVERY = 1.0  # s, each fast read while the page is open
-FAST_EVERY_HV = 0.5  # s, the HV battery voltage / current: twice a second (user, 8 Dec), it changes quickly
-FAST_REQS = (bytes.fromhex("2215F7"), bytes.fromhex("221040"), bytes.fromhex("221F9A"))  # 12 V current, transaxle oil, HV battery
+FAST_EVERY_HV = 1.0  # s, the HV battery voltage / current (twice a second 8 Dec, back to once a second 9 Dec at the user's wish)
+FAST_REQS = (bytes.fromhex("2215F7"), bytes.fromhex("221040"), bytes.fromhex("221F9A"),  # 12 V current, transaxle oil, HV battery
+             bytes.fromhex("2116"), bytes.fromhex("2130"))  # tyre temperatures / pressures (the tyre ECU behind 0x750)
+FAST_EVERY_TYRE = 10.0  # s, the tyres while the page is open (user, 9 Dec): the module answers in ~0.3 s, but only part of the
+                        # time (FINDINGS 28), so asking more often fills the panel sooner
 TYRE_SUB = 0x2A  # the tyre pressure ECU behind the 0x750 gateway
 
 
@@ -132,7 +135,11 @@ FAST_READS = tuple(r for r in READS if r.req in FAST_REQS)
 
 
 def fast_every(r: EcuRead) -> float:
-  return FAST_EVERY_HV if r.req == bytes.fromhex("221F9A") else FAST_EVERY
+  if r.req == bytes.fromhex("221F9A"):
+    return FAST_EVERY_HV
+  if r.sub == TYRE_SUB:
+    return FAST_EVERY_TYRE
+  return FAST_EVERY
 
 
 def page_open(path: str = FOCUS_PATH) -> bool:
@@ -169,11 +176,13 @@ class EcuDataReader:
         self._log_read(self._pending, "first frame only" if self._need else "no reply", now)
         self._pending = None  # no (complete) reply: skip it, next round again
       if self._pending is None and now >= self._start + START_DELAY:
-        r = self._fast_due(now)
-        if r is None and now >= self._next:
+        r = None
+        if now >= self._next:  # the round first: a fast read waits one reply at most (~0.3 s), the round keeps its minute
           r = READS[self._index]
           self._index = (self._index + 1) % len(READS)
           self._next = now + SPACING
+        else:
+          r = self._fast_due(now)
         if r is not None:
           self._pending, self._sent_at, self._req_at, self._buf, self._need = r, now, now, b"", 0
           self._outbox.append(CanData(r.tx, request_frame(r), BUS))

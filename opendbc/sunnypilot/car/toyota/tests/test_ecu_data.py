@@ -123,8 +123,8 @@ class TestEcuData:
 
   def test_page_open_reads_the_tile_values_once_a_second(self):
     rd, clock = reader(focus=True)
-    assert len(ed.FAST_READS) == 3 and {s.key for r in ed.FAST_READS for s in r.sigs} == {"diag_12v_a", "diag_transaxle_oil",
-                                                                                          "diag_hv_v", "diag_hv_a"}
+    keys = {s.key for r in ed.FAST_READS for s in r.sigs}
+    assert len(ed.FAST_READS) == 5 and {"diag_12v_a", "diag_transaxle_oil", "diag_hv_v", "diag_hv_a", "diag_tire_p_fl", "diag_tire_t_fl"} <= keys
     clock.t = ed.START_DELAY - 0.01
     assert rd.frames_to_send() == []  # the start delay holds for the fast reads too
     sent = []
@@ -137,7 +137,7 @@ class TestEcuData:
       t += 0.01
     fast = [ed.request_frame(r) for r in ed.FAST_READS]
     for r, frame in zip(ed.FAST_READS, fast, strict=True):
-      lo, hi = (19, 22) if r.req == bytes.fromhex("221F9A") else (9, 12)  # HV twice a second, the others once (plus the round)
+      lo, hi = (1, 2) if r.sub == ed.TYRE_SUB else (9, 12)  # tyres every 10 s, the others once a second (plus the round)
       assert lo <= sent.count(frame) <= hi, (r.req.hex(), sent.count(frame))
     others = [d for d in sent if d not in fast]
     assert 3 <= len(others) <= 4  # the round goes on at one every SPACING seconds
